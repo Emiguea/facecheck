@@ -1,5 +1,6 @@
 import cv2
 import numpy as np
+import time
 from .face_detector import FaceDetector
 from .emotion_recognizer import EmotionRecognizer
 from .facial_landmarks import FacialLandmarks
@@ -116,8 +117,11 @@ class CameraRecognizer:
         print("Press 'q' to quit")
         print("Press 's' to save current frame")
         
-        frame_count = 0
         saved_frame_count = 0
+        
+        prev_time = time.time()
+        fps_update_interval = 0.5
+        frames_since_update = 0
         
         while self.is_running:
             ret, frame = self.cap.read()
@@ -126,6 +130,15 @@ class CameraRecognizer:
                 break
             
             processed_frame, results = self.process_frame(frame)
+            
+            current_time = time.time()
+            frames_since_update += 1
+            
+            elapsed = current_time - prev_time
+            if elapsed >= fps_update_interval:
+                self.fps = frames_since_update / elapsed
+                prev_time = current_time
+                frames_since_update = 0
             
             fps_text = f"FPS: {self.fps:.1f}"
             cv2.putText(processed_frame, fps_text, (10, 30),
@@ -155,8 +168,6 @@ class CameraRecognizer:
                             print(f"  Confidence: {result['emotion']['confidence']*100:.1f}%")
                         if result['features']:
                             print(f"  Features: {result['features']}")
-            
-            frame_count += 1
         
         self.stop_camera()
     
