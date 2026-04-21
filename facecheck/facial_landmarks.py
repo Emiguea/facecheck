@@ -12,10 +12,12 @@ class FacialLandmarks:
         self.model_path = model_path
         self.detector = None
         self.predictor = None
+        self.face_cascade = None
         self.use_dlib = False
         self.use_opencv_lbf = False
         
         self._init_detector()
+        self._init_face_cascade()
     
     def _init_detector(self):
         if os.path.exists(self.model_path):
@@ -48,6 +50,13 @@ class FacialLandmarks:
         print("Warning: No facial landmark detector available.")
         print("Install dlib or download the landmark model file for enhanced feature extraction.")
     
+    def _init_face_cascade(self):
+        cascade_path = cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
+        self.face_cascade = cv2.CascadeClassifier(cascade_path)
+        if self.face_cascade.empty():
+            print(f"Warning: Failed to load Haar cascade from {cascade_path}")
+            self.face_cascade = None
+    
     def detect_landmarks(self, image, face_bbox=None):
         if self.predictor is None:
             return None
@@ -63,8 +72,9 @@ class FacialLandmarks:
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if len(image.shape) == 3 else image
         
         if face_bbox is None:
-            face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
-            faces = face_cascade.detectMultiScale(gray, 1.1, 5)
+            if self.face_cascade is None:
+                return None
+            faces = self.face_cascade.detectMultiScale(gray, 1.1, 5)
             if len(faces) == 0:
                 return None
             face_bbox = faces[0]
