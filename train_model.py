@@ -32,8 +32,12 @@ def main():
                         help='Disable class weight balancing')
     parser.add_argument('--no-hard-mining', action='store_true',
                         help='Disable hard example mining')
-    parser.add_argument('--hard-mining-iterations', type=int, default=1,
-                        help='Number of hard mining iterations (default: 1)')
+    parser.add_argument('--hard-mining-iterations', type=int, default=2,
+                        help='Number of hard mining iterations (default: 2)')
+    parser.add_argument('--hard-example-weight', type=float, default=2.0,
+                        help='Weight multiplier for hard examples (default: 2.0)')
+    parser.add_argument('--no-tf-dataset', action='store_true',
+                        help='Use ImageDataGenerator instead of tf.data.Dataset')
     
     parser.add_argument('--analyze-only', action='store_true',
                         help='Only perform error analysis without training')
@@ -93,7 +97,9 @@ def main():
         output_dir=args.output_dir,
         use_class_weights=not args.no_class_weights,
         perform_hard_mining=not args.no_hard_mining,
-        hard_mining_iterations=args.hard_mining_iterations
+        hard_mining_iterations=args.hard_mining_iterations,
+        hard_example_weight=args.hard_example_weight,
+        use_tf_dataset=not args.no_tf_dataset
     )
     
     print("\n" + "="*70)
@@ -101,6 +107,7 @@ def main():
     print("="*70)
     print(f"\nFinal Model Saved: {result['model_path']}")
     print(f"Best Model Saved: {result['best_model_path']}")
+    print(f"Total Epochs Trained: {result['total_epochs_trained']}")
     print(f"Validation Accuracy: {result['val_accuracy']:.4f}")
 
 

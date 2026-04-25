@@ -216,3 +216,131 @@ def load_fer2013(csv_path=None, data_dir=None):
         return loader.load_from_directory(data_dir)
     else:
         raise ValueError("Must provide either csv_path or data_dir")
+
+
+def create_tf_datasets(x_train, y_train, x_val, y_val, 
+                        batch_size=None, augment_config=None,
+                        num_classes=None):
+    if batch_size is None:
+        batch_size = TRAINING_CONFIG['batch_size']
+    
+    if augment_config is None:
+        augment_config = TRAINING_CONFIG['data_augmentation']
+    
+    if num_classes is None:
+        num_classes = TRAINING_CONFIG['num_classes']
+    
+    y_train_cat = tf.keras.utils.to_categorical(y_train, num_classes)
+    y_val_cat = tf.keras.utils.to_categorical(y_val, num_classes)
+    
+    train_ds = tf.data.Dataset.from_tensor_slices((x_train, y_train_cat))
+    val_ds = tf.data.Dataset.from_tensor_slices((x_val, y_val_cat))
+    
+    def augment_image(image, label):
+        image = tf.image.resize_with_crop_or_pad(
+            image, 
+            image.shape[0] + 4, 
+            image.shape[1] + 4
+        )
+        image = tf.image.random_crop(image, size=image.shape)
+        
+        if augment_config.get('horizontal_flip', False):
+            image = tf.image.random_flip_left_right(image)
+        
+        rotation_range = augment_config.get('rotation_range', 0)
+        if rotation_range > 0:
+            k = tf.random.uniform([], minval=0, maxval=4, dtype=tf.int32)
+            image = tf.image.rot90(image, k=k)
+        
+        return image, label
+    
+    train_ds = train_ds.map(
+        augment_image,
+        num_parallel_calls=tf.data.AUTOTUNE
+    )
+    
+    return train_ds, val_ds
+
+
+def create_weighted_tf_dataset(x, y, hard_indices, 
+                                 hard_weight=2.0,
+                                 batch_size=32,
+                                 augment=True,
+                                 augment_config=None,
+                                 num_classes=None):
+    if augment_config is None:
+        augment_config = TRAINING_CONFIG['data_augmentation']
+    
+    if num_classes is None:
+        num_classes = TRAINING_CONFIG['num_classes']
+    
+    y_cat = tf.keras.utils.to_categorical(y, num_classes)
+    
+    all_indices = np.arange(len(x))
+    hard_indices_set = set(hard_indices)
+    normal_indices = [i for i in all_indices if i not in hard_indices_set]
+    
+    normal_indices = np.array(normal_indices, dtype=np.int64)
+    hard_indices_arr = np.array(list(hard_indices_set), dtype=np.int64)
+    
+    print(f"  Normal samples: {len(normal_indices)}, Hard samples: {len(hard_indices_arr)}")
+    print(f"  Hard sample weight: {hard_weight}x")
+    
+    if len(hard_indices_arr) == 0:
+        ds = tf.data.Dataset.from_tensor_slices((x, y_cat))
+        return ds.batch(batch_size).prefetch(tf.data.AUTOTUNE), len(x) // batch_size + 1
+    
+    x_normal = x[normal_indices]
+    y_normal = y_cat[normal_indices]
+    
+    x_hard = x[hard_indices_arr]
+    y_hard = y_cat[hard_indices_arr]
+    
+    normal_ds = tf.data.Dataset.from_tensor_slices((x_normal, y_normal))
+    hard_ds = tf.data.Dataset.from_tensor_slices((x_hard, y_hard))
+    
+    def augment_image(image, label):
+        image = tf.image.resize_with_crop_or_pad(
+            image, 
+            image.shape[0] + 4, 
+            image.shape[1] + 4
+        )
+        image = tf.image.random_crop(image, size=image.shape)
+        
+        if augment_config.get('horizontal_flip', False):
+            image = tf.image.random_flip_left_right(image)
+        
+        return image, label
+    
+    if augment:
+        normal_ds = normal_ds.map(augment_image, num_parallel_calls=tf.data.AUTOTUNE)
+        hard_ds = hard_ds.map(augment_image, num_parallel_calls=tf.data.AUTOTUNE)
+    
+    total_normal = len(normal_indices)
+    total_hard = len(hard_indices_arr)
+    
+    normal_weight = 1.0
+    hard_weight_val = hard_weight
+    
+    total_weight = (total_normal * normal_weight) + (total_hard * hard_weight_val)
+    normal_prob = (total_normal * normal_weight) / total_weight
+    hard_prob = (total_hard * hard_weight_val) / total_weight
+    
+    print(f"  Sampling probabilities - Normal: {normal_prob:.2%}, Hard: {hard_prob:.2%}")
+    
+    normal_ds_repeat = normal_ds.repeat()
+    hard_ds_repeat = hard_ds.repeat()
+    
+    weighted_ds = tf.data.Dataset.sample_from_datasets(
+        [normal_ds_repeat, hard_ds_repeat],
+        weights=[normal_prob, hard_prob],
+        seed=42
+    )
+    
+    weighted_ds = weighted_ds.shuffle(1000)
+    weighted_ds = weighted_ds.batch(batch_size)
+    weighted_ds = weighted_ds.prefetch(tf.data.AUTOTUNE)
+    
+    steps_per_epoch = (total_normal + total_hard + batch_size - 1) // batch_size
+    
+    return weighted_ds, steps_per_epoch
