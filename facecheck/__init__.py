@@ -16,3 +16,28 @@ __all__ = [
     "preprocess_face",
     "draw_confidence_bar"
 ]
+
+try:
+    from .training import (
+        build_resnet18,
+        build_resnet34,
+        FER2013DataLoader,
+        create_data_generators,
+        HardExampleMiner,
+        analyze_boundary_cases,
+        train_model,
+        evaluate_model
+    )
+    __training_available__ = True
+    __all__.extend([
+        'build_resnet18',
+        'build_resnet34',
+        'FER2013DataLoader',
+        'create_data_generators',
+        'HardExampleMiner',
+        'analyze_boundary_cases',
+        'train_model',
+        'evaluate_model'
+    ])
+except ImportError:
+    __training_available__ = False
